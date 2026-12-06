@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>readtype — тест на скорость чтения</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: JetBrains Mono, Inter, Merriweather -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        graphite: {
+                            bg: '#1e2024',
+                            panel: '#282a2f',
+                            panelHover: '#31343b',
+                            muted: '#646669',
+                            sub: '#8c9099',
+                            text: '#d1d0c5',
+                            bright: '#e8e7df',
+                            accent: '#e2b714',
+                            accentDim: 'rgba(226, 183, 20, 0.16)',
+                            danger: '#ca4754',
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                        sans: ['"Inter"', 'sans-serif'],
+                        serif: ['"Merriweather"', 'serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Базовые стили и кастомный скроллбар в графитовом стиле */
+        :root {
+            --bg: #1e2024;
+            --panel: #282a2f;
+            --muted: #646669;
+            --text: #d1d0c5;
+            --accent: #e2b714;
+        }
+
+        html {
+            scroll-behavior: smooth;
+            background-color: var(--bg);
+            color: var(--text);
+        }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* Кастомный тонкий скроллбар */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e2024;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #35383f;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4b4f59;
+        }
+
+        /* Плавное приглушение интерфейса во время чтения (стиль Monkeytype) */
+        .ui-dimmable {
+            transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s ease;
+        }
+        body.state-reading .ui-dimmable {
+            opacity: 0.12;
+        }
+        body.state-reading .ui-dimmable:hover {
+            opacity: 0.85;
+        }
+
+        /* Размытие текста до старта */
+        .text-viewport {
+            transition: filter 0.35s ease, opacity 0.35s ease;
+        }
+        body.state-ready .text-viewport {
+            filter: blur(3px);
+            opacity: 0.42;
+            user-select: none;
+            pointer-events: none;
+        }
+
+        /* Стили слов */
+        .word {
+            display: inline;
+            border-radius: 4px;
+            padding: 1px 2px;
+            margin: 0 -1px;
+            transition: background-color 0.1s ease, color 0.1s ease;
+        }
+
+        /* Интерактивность слов в режиме выбора */
+        body.state-selecting .word {
+            cursor: pointer;
+        }
+        body.state-selecting .word:hover {
+            background-color: var(--accent) !important;
+            color: #1e2024 !important;
+            font-weight: 500;
+        }
+        .word.word-before-hover {
+            background-color: rgba(226, 183, 20, 0.11);
+            color: #e8e7df;
+        }
+        .word.word-selected {
+            background-color: var(--accent);
+            color: #1e2024;
+            font-weight: 600;
+        }
+
+        /* Размеры шрифта для чтения */
+        .reading-size-0 { font-size: 1.125rem; line-height: 1.75; } /* 18px */
+        .reading-size-1 { font-size: 1.3125rem; line-height: 1.78; } /* 21px (по умолчанию) */
+        .reading-size-2 { font-size: 1.5625rem; line-height: 1.8; }  /* 25px */
+
+        @media (max-width: 640px) {
+            .reading-size-0 { font-size: 1rem; line-height: 1.7; }
+            .reading-size-1 { font-size: 1.15rem; line-height: 1.75; }
+            .reading-size-2 { font-size: 1.35rem; line-height: 1.75; }
+        }
+
+        /* Линейка фокуса */
+        #focus-ruler {
+            position: fixed;
+            left: 0;
+            right: 0;
+            height: 2.4em;
+            pointer-events: none;
+            z-index: 15;
+            background: linear-gradient(90deg, transparent 0%, rgba(226, 183, 20, 0.07) 15%, rgba(226, 183, 20, 0.09) 50%, rgba(226, 183, 20, 0.07) 85%, transparent 100%);
+            border-top: 1px solid rgba(226, 183, 20, 0.16);
+            border-bottom: 1px solid rgba(226, 183, 20, 0.16);
+            transform: translateY(-50%);
+            opacity: 0;
+            transition: opacity 0.25s ease;
+        }
+        body.focus-ruler-active.state-reading #focus-ruler {
+            opacity: 1;
+        }
+
+        /* Анимация появления блоков */
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-up {
+            animation: fadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Плавающая подсказка при выборе слова */
+        #word-tooltip {
+            position: fixed;
+            pointer-events: none;
+            z-index: 50;
+            transform: translate(-50%, -135%);
+            transition: opacity 0.12s ease;
+        }
+
+        /* Полоса прогресса сверху */
+        #top-progress {
+            transition: width 0.25s linear, opacity 0.3s ease;
+        }
+    </style>
+</head>
+<body class="state-ready min-h-screen flex flex-col selection:bg-graphite-accent selection:text-graphite-bg">
+
+    <!-- Тонкая верхняя полоса прогресса -->
+    <div class="fixed top-0 left-0 right-0 h-[3px] bg-transparent z-50 pointer-events-none">
+        <div id="top-progress" class="h-full bg-graphite-accent w-0 opacity-0 shadow-[0_0_10px_rgba(226,183,20,0.5)]"></div>
+    </div>
+
+    <!-- Линейка фокуса -->
+    <div id="focus-ruler"></div>
+
+    <!-- Всплывающая подсказка с номером слова при выборе -->
+    <div id="word-tooltip" class="hidden opacity-0 bg-graphite-panel border border-graphite-accent/40 text-graphite-bright font-mono text-xs px-2.5 py-1 rounded-md shadow-xl">
+        слово #<span id="tooltip-num" class="text-graphite-accent font-semibold">0</span>
+    </div>
+
+    <!-- Основной контейнер -->
+    <div class="w-full max-w-4xl mx-auto px-4 sm:px-6 md:px-8 flex-1 flex flex-col py-6 sm:py-8">
+
+        <!-- Шапка (Header) -->
+        <header class="ui-dimmable flex flex-col gap-5 mb-6 sm:mb-8">
+            <div class="flex items-center justify-between">
+                <!-- Логотип -->
+                <button id="logo-btn" class="flex items-center gap-2.5 group text-left focus:outline-none" title="Сбросить тест">
+                    <div class="w-8 h-8 rounded-lg bg-graphite-panel flex items-center justify-center border border-white/5 group-hover:border-graphite-accent/40 transition-colors">
+                        <svg class="w-4 h-4 text-graphite-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                        </svg>
+                    </div>
+                    <div>
+                        <span class="font-mono text-xl font-bold tracking-tight text-graphite-bright group-hover:text-white transition-colors">read<span class="text-graphite-accent">type</span></span>
+                        <span class="hidden sm:inline-block ml-2 font-mono text-[11px] text-graphite-muted uppercase tracking-wider">скорость чтения</span>
+                    </div>
+                </button>
+
+                <!-- Мини-статус рекорда в шапке -->
+                <div id="header-pb" class="hidden font-mono text-xs text-graphite-muted flex items-center gap-1.5 bg-graphite-panel/70 px-3 py-1.5 rounded-lg border border-white/5">
+                    <svg class="w-3.5 h-3.5 text-graphite-accent" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+                    </svg>
+                    <span>рекорд:</span>
+                    <span id="header-pb-val" class="text-graphite-bright font-semibold">0</span>
+                    <span>сл/мин</span>
+                </div>
+            </div>
+
+            <!-- Панель настроек в стиле Monkeytype (капсула) -->
+            <nav aria-label="Настройки теста" class="bg-graphite-panel rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-y-2 gap-x-4 font-mono text-xs text-graphite-muted border border-white/[0.03] shadow-sm">
+
+                <!-- Группа: Время -->
+                <div class="flex items-center gap-1" role="group" aria-label="Время теста">
+                    <span class="text-graphite-muted/60 mr-1 hidden sm:inline" title="Длительность">
+                        <svg class="w-3.5 h-3.5 inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    </span>
+                    <button class="time-btn px-2 py-1 rounded-md hover:text-graphite-bright transition-colors" data-time="30">30с</button>
+                    <button class="time-btn px-2 py-1 rounded-md text-graphite-accent font-semibold bg-graphite-bg/50 transition-colors" data-time="60">60с</button>
+                    <button class="time-btn px-2 py-1 rounded-md hover:text-graphite-bright transition-colors" data-time="120">120с</button>
+                </div>
+
+                <div class="hidden sm:block w-[2px] h-4 bg-graphite-bg rounded-full"></div>
+
+                <!-- Группа: Тема текста -->
+                <div class="flex items-center flex-wrap gap-1" role="group" aria-label="Тема текста">
+                    <button class="topic-btn px-2 py-1 rounded-md text-graphite-accent font-semibold bg-graphite-bg/50 transition-colors" data-topic="science">научпоп</button>
+                    <button class="topic-btn px-2 py-1 rounded-md hover:text-graphite-bright transition-colors" data-topic="literature">литература</button>
+                    <button class="topic-btn px-2 py-1 rounded-md hover:text-graphite-bright transition-colors" data-topic="tech">технологии</button>
+                    <button class="topic-btn px-2 py-1 rounded-md hover:text-graphite-bright transition-colors flex items-center gap-1" data-topic="custom">
+                        <span>свой текст</span>
+                    </button>
+                </div>
+
+                <div class="hidden md:block w-[2px] h-4 bg-graphite-bg rounded-full"></div>
+
+                <!-- Группа: Шрифт и Линейка фокуса -->
+                <div class="flex items-center gap-1.5 ml-auto sm:ml-0">
+                    <div class="flex items-center bg-graphite-bg/40 rounded-md p-0.5">
+                        <button id="font-dec" class="px-2 py-0.5 rounded hover:text-graphite-bright transition-colors" title="Уменьшить шрифт">A-</button>
+                        <button id="font-inc" class="px-2 py-0.5 rounded hover:text-graphite-bright transition-colors" title="Увеличить шрифт">A+</button>
+                    </div>
+                    <button id="font-family-btn" class="px-2 py-1 rounded-md hover:text-graphite-bright transition-colors" title="Переключить шрифт (Без засечек / С засечками)">sans</button>
+                    <button id="ruler-btn" class="px-2 py-1 rounded-md hover:text-graphite-bright transition-colors flex items-center gap-1" title="Линейка фокуса (подсветка строки под курсором)">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6" stroke-opacity="0.35"/><line x1="3" y1="18" x2="21" y2="18" stroke-opacity="0.35"/></svg>
+                        <span class="hidden lg:inline">фокус</span>
+                    </button>
+                </div>
+            </nav>
+        </header>
+
+        <!-- Основная рабочая область (Чтение / Выбор слова) -->
+        <main id="test-section" class="flex-1 flex flex-col">
+
+            <!-- Верхняя строка состояния над текстом (Таймер + Подсказки + Кнопки управления) -->
+            <div class="sticky top-0 z-30 bg-graphite-bg/95 backdrop-blur-sm py-3 mb-4 border-b border-white/[0.04] flex flex-wrap items-center justify-between gap-3">
+
+                <!-- Левая часть: Таймер -->
+                <div class="flex items-center gap-4">
+                    <div id="timer-display" class="font-mono text-3xl sm:text-4xl font-bold text-graphite-accent tracking-tight tabular-nums leading-none">
+                        01:00
+                    </div>
+                    <div id="status-hint" class="font-mono text-xs sm:text-sm text-graphite-muted">
+                        Нажмите <kbd class="px-1.5 py-0.5 rounded bg-graphite-panel text-graphite-bright border border-white/10">Space</kbd> или любую клавишу для старта
+                    </div>
+                </div>
+
+                <!-- Правая часть: Контекстные кнопки -->
+                <div class="flex items-center gap-2">
+                    <button id="start-btn" class="font-mono text-xs sm:text-sm font-semibold px-4 py-2 rounded-lg bg-graphite-accent text-graphite-bg hover:brightness-110 active:scale-[0.98] transition-all shadow-lg shadow-graphite-accent/10">
+                        Старт
+                    </button>
+                    <button id="finish-early-btn" class="hidden font-mono text-xs sm:text-sm px-3.5 py-2 rounded-lg bg-graphite-panel text-graphite-bright hover:bg-graphite-panelHover border border-white/10 transition-all">
+                        Закончил раньше <span class="hidden sm:inline text-graphite-muted ml-1">[Esc]</span>
+                    </button>
+                    <button id="restart-mini-btn" class="hidden font-mono text-xs px-3 py-2 rounded-lg text-graphite-muted hover:text-graphite-bright hover:bg-graphite-panel transition-colors" title="Начать заново">
+                        Сброс
+                    </button>
+                </div>
+            </div>
+
+            <!-- Баннер для режима выбора слова -->
+            <div id="selecting-banner" class="hidden animate-fade-up mb-5 px-4 py-3.5 rounded-xl bg-graphite-accent/10 border border-graphite-accent/35 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-graphite-accent animate-pulse shrink-0"></span>
+                    <p class="font-mono text-xs sm:text-sm text-graphite-bright">
+                        <span class="text-graphite-accent font-semibold">Время вышло!</span> Нажмите на последнее слово, которое вы успели прочитать.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Контейнер с текстом -->
+            <div class="relative flex-1">
+                <!-- Оверлей-подсказка поверх размытого текста в состоянии Ready -->
+                <div id="ready-overlay" class="absolute inset-x-0 top-12 sm:top-20 z-20 flex flex-col items-center justify-center pointer-events-none text-center px-4">
+                    <div class="pointer-events-auto bg-graphite-panel/90 backdrop-blur-md border border-white/10 px-6 py-4 rounded-2xl shadow-2xl flex flex-col items-center gap-2.5">
+                        <p class="font-mono text-sm text-graphite-bright">Готовы измерить скорость чтения?</p>
+                        <p class="text-xs text-graphite-sub max-w-xs">Читайте в привычном комфортном темпе, вникая в смысл. По окончании таймера кликните по последнему слову.</p>
+                        <button id="overlay-start-btn" class="mt-1 font-mono text-xs font-semibold px-5 py-2 rounded-lg bg-graphite-accent text-graphite-bg hover:brightness-110 transition-all">
+                            Начать чтение (Space)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Сам текст для чтения -->
+                <article id="text-container" class="text-viewport reading-size-1 font-sans text-graphite-text space-y-6 pb-20 tracking-[0.005em]">
+                    <!-- Абзацы и слова генерируются через JS -->
+                </article>
+            </div>
+        </main>
+
+        <!-- Экран результатов (Results) -->
+        <section id="results-section" class="hidden flex-1 flex flex-col justify-center py-4 animate-fade-up">
+
+            <!-- Главные метрики в стиле Monkeytype -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-6 mb-8 items-center">
+                <!-- Главный блок: WPM -->
+                <div class="md:col-span-5 bg-graphite-panel/60 border border-white/[0.04] rounded-2xl p-6 sm:p-8 flex flex-col justify-between">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="font-mono text-sm text-graphite-muted uppercase tracking-wider">скорость</span>
+                        <span id="res-pb-badge" class="hidden font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-graphite-accent/20 text-graphite-accent">новый рекорд!</span>
+                    </div>
+                    <div class="flex items-baseline gap-3">
+                        <span id="res-wpm" class="font-mono text-6xl sm:text-7xl font-bold text-graphite-accent tracking-tighter leading-none">0</span>
+                        <span class="font-mono text-lg text-graphite-muted">сл/мин</span>
+                    </div>
+                    <div class="mt-5 pt-4 border-t border-white/[0.06] flex items-center justify-between">
+                        <span id="res-level" class="font-mono text-sm font-semibold text-graphite-bright">Уверенный читатель</span>
+                        <span id="res-percentile" class="font-mono text-xs text-graphite-muted">средний темп</span>
+                    </div>
+                </div>
+
+                <!-- Вторичные метрики -->
+                <div class="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-4">
+                    <div class="bg-graphite-panel/50 border border-white/[0.04] rounded-xl p-4 sm:p-5">
+                        <div class="font-mono text-xs text-graphite-muted mb-1">знаков / мин</div>
+                        <div id="res-cpm" class="font-mono text-2xl sm:text-3xl font-bold text-graphite-bright">0</div>
+                        <div class="font-mono text-[11px] text-graphite-muted/70 mt-1">CPM</div>
+                    </div>
+                    <div class="bg-graphite-panel/50 border border-white/[0.04] rounded-xl p-4 sm:p-5">
+                        <div class="font-mono text-xs text-graphite-muted mb-1">прочитано слов</div>
+                        <div id="res-words" class="font-mono text-2xl sm:text-3xl font-bold text-graphite-bright">0</div>
+                        <div id="res-chars" class="font-mono text-[11px] text-graphite-muted/70 mt-1">0 знаков</div>
+                    </div>
+                    <div class="col-span-2 sm:col-span-1 bg-graphite-panel/50 border border-white/[0.04] rounded-xl p-4 sm:p-5">
+                        <div class="font-mono text-xs text-graphite-muted mb-1">время</div>
+                        <div id="res-time" class="font-mono text-2xl sm:text-3xl font-bold text-graphite-bright">60с</div>
+                        <div id="res-topic" class="font-mono text-[11px] text-graphite-muted/70 mt-1 truncate">научпоп</div>
+                    </div>
+
+                    <!-- Контекст: Расчет чтения книг -->
+                    <div class="col-span-2 sm:col-span-3 bg-graphite-panel/50 border border-white/[0.04] rounded-xl p-4 sm:p-5">
+                        <div class="font-mono text-xs text-graphite-muted uppercase tracking-wider mb-3">с такой скоростью вы прочитаете</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div class="flex items-center justify-between bg-graphite-bg/60 rounded-lg px-3.5 py-2.5 border border-white/[0.03]">
+                                <div>
+                                    <div class="text-sm text-graphite-bright font-medium">Средняя книга</div>
+                                    <div class="font-mono text-[11px] text-graphite-muted">~300 стр. / 75 000 слов</div>
+                                </div>
+                                <div id="res-book-avg" class="font-mono text-base font-bold text-graphite-accent">0 ч</div>
+                            </div>
+                            <div class="flex items-center justify-between bg-graphite-bg/60 rounded-lg px-3.5 py-2.5 border border-white/[0.03]">
+                                <div>
+                                    <div class="text-sm text-graphite-bright font-medium">«Мастер и Маргарита»</div>
+                                    <div class="font-mono text-[11px] text-graphite-muted">~115 000 слов</div>
+                                </div>
+                                <div id="res-book-mm" class="font-mono text-base font-bold text-graphite-accent">0 ч</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Мини-история попыток (localStorage) -->
+            <div class="bg-graphite-panel/40 border border-white/[0.04] rounded-2xl p-5 mb-8">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="font-mono text-xs text-graphite-muted uppercase tracking-wider">последние попытки</div>
+                    <div class="font-mono text-xs text-graphite-muted">
+                        лучший результат: <span id="res-history-pb" class="text-graphite-accent font-semibold">0</span> сл/мин
+                    </div>
+                </div>
+                <div id="history-bars" class="grid grid-cols-5 gap-2 sm:gap-4 items-end h-28 pt-4">
+                    <!-- Столбцы истории рендерятся через JS -->
+                </div>
+            </div>
+
+            <!-- Кнопки действий -->
+            <div class="flex flex-wrap items-center justify-center gap-3">
+                <button id="retry-btn" class="font-mono text-sm font-semibold px-6 py-3 rounded-xl bg-graphite-accent text-graphite-bg hover:brightness-110 active:scale-[0.98] transition-all flex items-center gap-2 shadow-lg shadow-graphite-accent/10">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    <span>Пройти ещё раз</span>
+                    <kbd class="ml-1 px-1.5 py-0.5 text-[11px] rounded bg-graphite-bg/20 text-graphite-bg">R</kbd>
+                </button>
+                <button id="next-topic-btn" class="font-mono text-sm px-5 py-3 rounded-xl bg-graphite-panel text-graphite-bright hover:bg-graphite-panelHover border border-white/5 transition-all">
+                    Другой текст
+                </button>
+            </div>
+        </section>
+
+        <!-- Подвал (Footer) -->
+        <footer class="ui-dimmable mt-auto pt-6 border-t border-white/[0.04] flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-graphite-muted">
+            <div class="flex items-center gap-3">
+                <span><kbd class="px-1.5 py-0.5 rounded bg-graphite-panel text-graphite-sub">Space</kbd> старт / стоп</span>
+                <span><kbd class="px-1.5 py-0.5 rounded bg-graphite-panel text-graphite-sub">Esc</kbd> завершить</span>
+                <span><kbd class="px-1.5 py-0.5 rounded bg-graphite-panel text-graphite-sub">R</kbd> заново</span>
+            </div>
+            <div>readtype · минималистичный тест чтения</div>
+        </footer>
+    </div>
+
+    <!-- Модальное окно для своего текста -->
+    <div id="custom-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-graphite-panel border border-white/10 rounded-2xl w-full max-w-xl p-6 shadow-2xl animate-fade-up">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="font-mono text-base font-semibold text-graphite-bright">Вставить свой текст</h2>
+                <button id="close-modal-btn" class="text-graphite-muted hover:text-graphite-bright p-1">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <p class="text-xs text-graphite-sub mb-3">Рекомендуется вставлять текст объемом не менее 200–300 слов, чтобы его хватило на весь таймер.</p>
+            <textarea id="custom-text-input" rows="8" class="w-full bg-graphite-bg border border-white/10 rounded-xl p-3.5 text-sm text-graphite-bright placeholder-graphite-muted focus:outline-none focus:border-graphite-accent/60 resize-none font-sans leading-relaxed" placeholder="Вставьте сюда статью, главу из книги или любой другой текст..."></textarea>
+            <div class="flex items-center justify-between mt-3">
+                <span id="custom-word-count" class="font-mono text-xs text-graphite-muted">0 слов</span>
+                <div class="flex items-center gap-2">
+                    <button id="cancel-modal-btn" class="font-mono text-xs px-4 py-2 rounded-lg text-graphite-muted hover:text-graphite-bright transition-colors">Отмена</button>
+                    <button id="apply-custom-btn" class="font-mono text-xs font-semibold px-4 py-2 rounded-lg bg-graphite-accent text-graphite-bg hover:brightness-110 transition-all">Применить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Библиотека длинных качественных текстов (550–650 слов в каждой категории)
+         */
+        const TEXTS = {
+            science: {
+                title: 'научпоп',
+                paragraphs: [
+                    'Долгое время нейробиологи были убеждены, что архитектура человеческого мозга окончательно формируется к завершению подросткового возраста, а затем лишь постепенно теряет свою гибкость. Эта точка зрения казалась логичной: взрослым труднее учить иностранные языки, менять устоявшиеся привычки или осваивать музыкальные инструменты. Однако за последние три десятилетия методы функциональной нейровизуализации полностью перевернули наши представления. Оказалось, что мозг сохраняет способность физически перестраивать свои нейронные сети на протяжении всей жизни — это фундаментальное свойство получило название нейропластичности.',
+                    'В основе нейропластичности лежит простой, но невероятно эффективный принцип, сформулированный канадским психологом Дональдом Хеббом еще в середине прошлого века: нейроны, которые активируются вместе, связываются друг с другом. Каждый раз, когда вы концентрируетесь на новой задаче — будь то решение сложного уравнения, освоение слепой печати или попытка запомнить маршрут в незнакомом городе — между определенными группами клеток усиливается синаптическая передача. Если действие повторяется регулярно, мозг буквально инвестирует ресурсы в эту магистраль: аксоны покрываются более плотной миелиновой оболочкой, что ускоряет прохождение электрического импульса в десятки раз.',
+                    'Но пластичность работает в обе стороны. Неиспользуемые связи постепенно ослабевают и подвергаются так называемому синаптическому прунингу — своеобразной биологической обрезке лишних ветвей. Это не сбой системы, а необходимая оптимизация. Мозг потребляет около двадцати процентов всей энергии организма, хотя составляет лишь два процента от массы тела. Поддерживать в рабочем состоянии миллиарды невостребованных маршрутов слишком расточительно, поэтому нервная система постоянно перераспределяет ресурсы в пользу тех навыков, к которым вы обращаетесь чаще всего.',
+                    'Особую роль в закреплении новых знаний играет сон. Во время бодрствования гиппокамп работает как быстрый буфер обмена, фиксируя поток впечатлений, фактов и двигательных паттернов. Когда мы засыпаем, особенно в фазе глубокого медленного сна, мозг начинает воспроизводить дневные паттерны активности в ускоренном режиме. Происходит консолидация памяти: хрупкие временные записи переносятся из гиппокампа в кору больших полушарий, интегрируясь в уже существующую картину мира. Именно поэтому бессонная ночь перед важным экзаменом способна свести на нет целую неделю усердной подготовки.',
+                    'Интересно, что для запуска выраженной нейропластичности у взрослого человека недостаточно механического повторения. Ключевым катализатором выступает сфокусированное внимание и легкое чувство дискомфорта от совершаемых ошибок. Когда мы ошибаемся и осознаем это, в мозге выделяются нейромедиаторы — в частности, ацетилхолин и норадреналин. Они действуют как биохимический маркер, сигнализирующий нервной системе: происходящее сейчас имеет значение, необходимо скорректировать схему и усилить нужные контуры. Без этого небольшого когнитивного напряжения мозг переходит на автопилот и не видит смысла тратить энергию на перестройку.',
+                    'Физическая активность неожиданно оказалась одним из самых мощных союзников интеллектуального развития. Аэробные нагрузки стимулируют выработку нейротрофического фактора мозга — белка, который ученые нередко называют удобрением для нейронов. Он способствует выживанию существующих клеток, ускоряет рост новых синапсов и даже поддерживает нейрогенез в гиппокампе. Регулярные прогулки быстрым шагом, бег или плавание создают благоприятную биохимическую среду, в которой обучение происходит быстрее, а память дольше остается острой.',
+                    'Понимание этих механизмов меняет сам взгляд на саморазвитие. Интеллект и когнитивные способности перестают восприниматься как жестко заданная константа, доставшаяся при рождении. Скорее они напоминают живой сад, форма которого напрямую зависит от того, какие тропинки мы протаптываем ежедневно. Чтение глубоких текстов, осознанная практика, полноценный отдых и любознательность — это не просто приятные привычки, а конкретные инструменты, с помощью которых человек день за днем буквально редактирует собственную биологическую реальность.'
+                ]
+            },
+            literature: {
+                title: 'литература',
+                paragraphs: [
+                    'Октябрь в приморском городе всегда приходил не по календарю, а по запаху. Однажды утром воздух вдруг становился прозрачным и колким, словно остуженное стекло, а со стороны залива тянуло мокрыми водорослями, дымом из печных труб и горькой листвой каштанов. Летняя суета схлынула еще в сентябре, оставив после себя пустые деревянные настилы на пляже, заколоченные ставни кофейни у пирса и удивительную, почти звенящую тишину, в которой отчетливо слышался каждый шаг по брусчатке.',
+                    'В глубине узкого переулка, где дома стояли так тесно, что их черепичные крыши почти касались друг друга, находилась мастерская старого часовщика Арсения Павловича. Вывеска над дверью давно выцвела, и позолоченные стрелки на ней едва угадывались в сумерках, но жители квартала знали это место без всяких указателей. Внутри пахло машинным маслом, старым лаком и сушеной лавандой, которую мастер держал в жестяной банке из-под монпансье. На стенах, полках и верстаке жили десятки механизмов: массивные напольные часы с медным маятником, изящные каминные бронзовые фигуры, карманные хронометры с потемневшими крышками.',
+                    'Арсений Павлович никогда не заводил их все одновременно. Он говорил, что у каждого механизма свой характер и свой голос, и если заставить их спорить хором, в комнате поднимется невыносимый шум. Поэтому в мастерской всегда тикали лишь двое или трое часов — те, что проходили проверку после ремонта. Их негромкий, размеренный перестук создавал ощущение, будто само время здесь течет чуть медленнее и бережнее, чем за окном, где ветер уже гонял по мостовой первые сухие листья.',
+                    'В тот вторник колокольчик над дверью звякнул ближе к вечеру, когда мастер уже собирался зажечь зеленую настольную лампу. На пороге стоял высокий незнакомец в длинном сером пальто с поднятым воротником. Он снял шляпу, стряхнул капли начавшегося дождя и бережно достал из внутреннего кармана небольшой сверток из плотной ткани. На верстак легли старые морские часы в потертом латунном корпусе. Стекло на них было треснуто, а секундная стрелка замерла на отметке семнадцать, словно оборвав какой-то важный разговор на полуслове.',
+                    'Мастер надел лупу, придвинул лампу ближе и осторожно вскрыл заднюю крышку. Под ней открылся удивительно чистый, тонкой работы механизм, но главная пружина оказалась безнадежно лопнувшей, а одно из крошечных зубчатых колес потеряло два зубца. Арсений Павлович поднял глаза на посетителя. Тот смотрел на циферблат с тем особым выражением тихой привязанности, которое часовщик научился безошибочно узнавать за сорок лет работы: такие вещи приносят не ради того, чтобы узнавать по ним время, а ради того, чтобы не терять связь с кем-то очень дорогим.',
+                    'За окном окончательно стемнело, и на мысу зажегся старый маяк. Его длинный белый луч медленно скользил по черной воде залива, на мгновение выхватывая из темноты силуэты причалов и далеких волнорезов. Мастер аккуратно уложил детали на бархатный лоток и тихо сказал, что работа займет не меньше недели — придется вытачивать колесо вручную, подгоняя каждый миллиметр под старую бронзу. Незнакомец облегченно улыбнулся, поблагодарил и вышел в сырую октябрьскую ночь, оставив на пороге едва заметный след мокрого песка.',
+                    'Оставшись один, Арсений Павлович еще долго сидел под теплым кругом света. Он любил такие вечера, когда дождь ровно шумел по водосточным трубам, а на столе лежала сложная, почти невозможная задача. Ему казалось, что чинить старые часы — значит немного спорить с забвением. Стоит подобрать правильную пружину, смазать оси каплей прозрачного масла, слегка качнуть баланс — и замершая когда-то минута вновь обретает дыхание, продолжая свой спокойный, неутомимый путь сквозь годы.'
+                ]
+            },
+            tech: {
+                title: 'технологии',
+                paragraphs: [
+                    'История вычислительных систем — это не только гонка за гигагерцами и плотностью транзисторов на кремниевой пластине. В не меньшей степени это история о том, как человек учился разговаривать с машиной на понятном обоим языке. Первые электронные вычислители середины двадцатого века занимали целые залы и требовали от оператора почти акробатической точности: программы набирались переключением тумблеров, перекоммутацией кабелей или пробиванием отверстий в картонных перфокартах. Ошибка в одном-единственном символе означала потерю целого рабочего дня.',
+                    'Настоящий прорыв случился тогда, когда появились текстовые терминалы и интерфейс командной строки. Впервые человек получил возможность вести с компьютером живой диалог в реальном времени. Вводишь короткую команду — и на темном фосфорном экране мгновенно появляется ответ. Этот способ взаимодействия оказался настолько мощным и лаконичным, что программисты и системные администраторы пользуются им до сих пор. Однако для большинства людей командная строка оставалась закрытым клубом, требующим заучивания сотен неочевидных синтаксических правил.',
+                    'В конце шестидесятых годов исследовательская группа Дугласа Энгельбарта, а затем инженеры лаборатории Xerox PARC предложили радикально иную метафору. Вместо того чтобы заставлять человека думать как компьютер, они решили научить компьютер использовать привычные человеку пространственные образы. Так родились рабочий стол, окна, папки, иконки и манипулятор «мышь». Графический интерфейс снизил порог входа в цифровой мир на порядки: чтобы открыть документ или переместить файл, больше не требовалось знать команды — достаточно было указать на объект и перетащить его.',
+                    'Следующая великая трансформация произошла с появлением емкостных сенсорных экранов в мобильных устройствах. Между пользователем и информацией исчез последний физический посредник в виде курсора. Прокрутка страницы с инерцией, масштабирование двумя пальцами, свайпы — все эти жесты опирались на базовую физику реального мира и интуитивно считывались даже маленькими детьми. Смартфоны превратили вычисления из стационарного инструмента на рабочем столе в постоянное продолжение нашего повседневного опыта.',
+                    'Параллельно с эволюцией экранов стремительно менялась и сама архитектура программного обеспечения. Если раньше программы поставлялись на физических носителях и работали изолированно на одном компьютере, то развитие высокоскоростных сетей и облачных платформ перенесло центр тяжести в браузер. Современное веб-приложение способно запускаться на любом устройстве за доли секунды, синхронизировать данные в реальном времени и обеспечивать плавность отклика, которая еще пятнадцать лет назад казалась прерогативой тяжелых нативных систем.',
+                    'Сегодня мы наблюдаем зарождение нового витка в развитии интерфейсов, связанного с естественным языком и адаптивными системами. Вместо того чтобы пробираться через многоуровневые меню и десятки настроек, пользователь все чаще просто формулирует намерение — текстом или голосом — а система сама подбирает нужные инструменты и собирает результат. Интерфейс постепенно становится невидимым, уступая место смыслу и контексту задачи.',
+                    'Несмотря на все технологические революции, главный критерий хорошего цифрового продукта остается неизменным на протяжении десятилетий: уважение к вниманию человека. Лучшие инструменты не кричат о своей сложности, не перегружают экран лишними деталями и не заставляют бороться с собой. Они тихо выполняют свою работу, оставляя пространство для мысли, творчества и спокойной концентрации — именно так, как это задумывали пионеры компьютерной эпохи.'
+                ]
+            }
+        };
+
+        /**
+         * Состояние приложения
+         */
+        const state = {
+            mode: 'ready', // 'ready' | 'reading' | 'selecting' | 'results'
+            duration: 60,
+            timeLeft: 60,
+            startTime: null,
+            elapsedSeconds: 0,
+            timerId: null,
+            topic: 'science',
+            customText: '',
+            fontSizeIndex: 1, // 0, 1, 2
+            fontFamily: 'sans', // 'sans' | 'serif'
+            focusRuler: false,
+            wordsData: [], // массив { word, charCount }
+            hoveredWordIndex: -1
+        };
+
+        // DOM-элементы
+        const els = {
+            body: document.body,
+            topProgress: document.getElementById('top-progress'),
+            focusRuler: document.getElementById('focus-ruler'),
+            wordTooltip: document.getElementById('word-tooltip'),
+            tooltipNum: document.getElementById('tooltip-num'),
+            logoBtn: document.getElementById('logo-btn'),
+            headerPb: document.getElementById('header-pb'),
+            headerPbVal: document.getElementById('header-pb-val'),
+            timeBtns: document.querySelectorAll('.time-btn'),
+            topicBtns: document.querySelectorAll('.topic-btn'),
+            fontDec: document.getElementById('font-dec'),
+            fontInc: document.getElementById('font-inc'),
+            fontFamilyBtn: document.getElementById('font-family-btn'),
+            rulerBtn: document.getElementById('ruler-btn'),
+            testSection: document.getElementById('test-section'),
+            resultsSection: document.getElementById('results-section'),
+            timerDisplay: document.getElementById('timer-display'),
+            statusHint: document.getElementById('status-hint'),
+            startBtn: document.getElementById('start-btn'),
+            overlayStartBtn: document.getElementById('overlay-start-btn'),
+            finishEarlyBtn: document.getElementById('finish-early-btn'),
+            restartMiniBtn: document.getElementById('restart-mini-btn'),
+            selectingBanner: document.getElementById('selecting-banner'),
+            readyOverlay: document.getElementById('ready-overlay'),
+            textContainer: document.getElementById('text-container'),
+            // Результаты
+            resWpm: document.getElementById('res-wpm'),
+            resPbBadge: document.getElementById('res-pb-badge'),
+            resLevel: document.getElementById('res-level'),
+            resPercentile: document.getElementById('res-percentile'),
+            resCpm: document.getElementById('res-cpm'),
+            resWords: document.getElementById('res-words'),
+            resChars: document.getElementById('res-chars'),
+            resTime: document.getElementById('res-time'),
+            resTopic: document.getElementById('res-topic'),
+            resBookAvg: document.getElementById('res-book-avg'),
+            resBookMm: document.getElementById('res-book-mm'),
+            resHistoryPb: document.getElementById('res-history-pb'),
+            historyBars: document.getElementById('history-bars'),
+            retryBtn: document.getElementById('retry-btn'),
+            nextTopicBtn: document.getElementById('next-topic-btn'),
+            // Модальное окно
+            customModal: document.getElementById('custom-modal'),
+            closeModalBtn: document.getElementById('close-modal-btn'),
+            cancelModalBtn: document.getElementById('cancel-modal-btn'),
+            applyCustomBtn: document.getElementById('apply-custom-btn'),
+            customTextInput: document.getElementById('custom-text-input'),
+            customWordCount: document.getElementById('custom-word-count')
+        };
+
+        const STORAGE_KEY = 'readtype_history_v1';
+
+        /**
+         * Инициализация приложения
+         */
+        function init() {
+            loadHistoryHeader();
+            renderText();
+            updateTimerDisplay(state.duration);
+            bindEvents();
+        }
+
+        /**
+         * Форматирование времени MM:SS
+         */
+        function formatTime(sec) {
+            const s = Math.max(0, Math.ceil(sec));
+            const mins = Math.floor(s / 60);
+            const rem = s % 60;
+            return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+        }
+
+        function updateTimerDisplay(sec) {
+            els.timerDisplay.textContent = formatTime(sec);
+        }
+
+        /**
+         * Рендеринг текста с разбиением на абзацы и слова (<span class="word">)
+         */
+        function renderText() {
+            let paragraphs = [];
+            if (state.topic === 'custom' && state.customText.trim().length > 0) {
+                paragraphs = state.customText
+                    .split(/\n+/)
+                    .map(p => p.trim())
+                    .filter(p => p.length > 0);
+            } else {
+                const topicObj = TEXTS[state.topic] || TEXTS.science;
+                paragraphs = topicObj.paragraphs;
+            }
+
+            state.wordsData = [];
+            const fragment = document.createDocumentFragment();
+            let globalIndex = 0;
+
+            paragraphs.forEach(pText => {
+                const pEl = document.createElement('p');
+                const words = pText.split(/\s+/).filter(Boolean);
+
+                words.forEach((word, idx) => {
+                    const span = document.createElement('span');
+                    span.className = 'word';
+                    span.dataset.index = globalIndex;
+                    span.textContent = word;
+                    pEl.appendChild(span);
+
+                    if (idx < words.length - 1) {
+                        pEl.appendChild(document.createTextNode(' '));
+                    }
+
+                    state.wordsData.push({
+                        word: word,
+                        charCount: word.length + 1 // + пробел
+                    });
+                    globalIndex++;
+                });
+
+                fragment.appendChild(pEl);
+            });
+
+            els.textContainer.innerHTML = '';
+            els.textContainer.appendChild(fragment);
+        }
+
+        /**
+         * Переключение состояния (ready | reading | selecting | results)
+         */
+        function setMode(newMode) {
+            state.mode = newMode;
+            els.body.classList.remove('state-ready', 'state-reading', 'state-selecting', 'state-results');
+            els.body.classList.add(`state-${newMode}`);
+
+            if (newMode === 'ready') {
+                clearInterval(state.timerId);
+                state.timeLeft = state.duration;
+                state.elapsedSeconds = 0;
+                updateTimerDisplay(state.duration);
+
+                els.topProgress.style.width = '0%';
+                els.topProgress.style.opacity = '0';
+
+                els.testSection.classList.remove('hidden');
+                els.resultsSection.classList.add('hidden');
+                els.readyOverlay.classList.remove('hidden');
+                els.startBtn.classList.remove('hidden');
+                els.finishEarlyBtn.classList.add('hidden');
+                els.restartMiniBtn.classList.add('hidden');
+                els.selectingBanner.classList.add('hidden');
+                els.wordTooltip.classList.add('hidden');
+
+                els.statusHint.innerHTML = 'Нажмите <kbd class="px-1.5 py-0.5 rounded bg-graphite-panel text-graphite-bright border border-white/10">Space</kbd> или любую клавишу для старта';
+                clearWordHighlights();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            } else if (newMode === 'reading') {
+                els.testSection.classList.remove('hidden');
+                els.resultsSection.classList.add('hidden');
+                els.readyOverlay.classList.add('hidden');
+                els.startBtn.classList.add('hidden');
+                els.finishEarlyBtn.classList.remove('hidden');
+                els.restartMiniBtn.classList.remove('hidden');
+                els.selectingBanner.classList.add('hidden');
+
+                els.topProgress.style.opacity = '1';
+                els.statusHint.textContent = 'Читайте в комфортном темпе...';
+
+                startTimer();
+            } else if (newMode === 'selecting') {
+                clearInterval(state.timerId);
+                els.finishEarlyBtn.classList.add('hidden');
+                els.restartMiniBtn.classList.remove('hidden');
+                els.selectingBanner.classList.remove('hidden');
+                els.topProgress.style.width = '100%';
+                els.statusHint.innerHTML = '<span class="text-graphite-accent">Выберите последнее прочитанное слово</span>';
+            } else if (newMode === 'results') {
+                clearInterval(state.timerId);
+                els.wordTooltip.classList.add('hidden');
+                els.topProgress.style.opacity = '0';
+                els.testSection.classList.add('hidden');
+                els.resultsSection.classList.remove('hidden');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        /**
+         * Запуск таймера обратного отсчета
+         */
+        function startTimer() {
+            state.startTime = performance.now();
+            state.timeLeft = state.duration;
+            updateTimerDisplay(state.timeLeft);
+
+            clearInterval(state.timerId);
+            state.timerId = setInterval(() => {
+                const elapsed = (performance.now() - state.startTime) / 1000;
+                state.elapsedSeconds = Math.min(elapsed, state.duration);
+                state.timeLeft = Math.max(0, state.duration - elapsed);
+
+                updateTimerDisplay(state.timeLeft);
+                const pct = Math.min(100, (elapsed / state.duration) * 100);
+                els.topProgress.style.width = `${pct}%`;
+
+                if (state.timeLeft <= 0) {
+                    state.elapsedSeconds = state.duration;
+                    setMode('selecting');
+                }
+            }, 100);
+        }
+
+        /**
+         * Досрочное завершение чтения
+         */
+        function finishEarly() {
+            if (state.mode !== 'reading') return;
+            const elapsed = (performance.now() - state.startTime) / 1000;
+            state.elapsedSeconds = Math.max(1, elapsed);
+            setMode('selecting');
+        }
+
+        /**
+         * Подсветка слов до наведенного индекса в режиме выбора
+         */
+        function highlightWordsUpTo(targetIndex) {
+            const spans = els.textContainer.querySelectorAll('.word');
+            spans.forEach((span, i) => {
+                if (i < targetIndex) {
+                    span.classList.add('word-before-hover');
+                } else {
+                    span.classList.remove('word-before-hover');
+                }
+            });
+        }
+
+        function clearWordHighlights() {
+            const spans = els.textContainer.querySelectorAll('.word');
+            spans.forEach(span => {
+                span.classList.remove('word-before-hover', 'word-selected');
+            });
+        }
+
+        /**
+         * Подсчет результатов и отображение экрана статистики
+         */
+        function finalizeResults(wordIndex) {
+            const wordsRead = wordIndex + 1;
+            const timeSec = Math.max(1, state.elapsedSeconds);
+            const timeMin = timeSec / 60;
+
+            let totalChars = 0;
+            for (let i = 0; i <= wordIndex; i++) {
+                totalChars += state.wordsData[i].charCount;
+            }
+            totalChars = Math.max(1, totalChars - 1); // без последнего пробела
+
+            const wpm = Math.round(wordsRead / timeMin);
+            const cpm = Math.round(totalChars / timeMin);
+
+            // Определение уровня
+            let level = 'Вдумчивое чтение';
+            let percentile = 'спокойный темп';
+            if (wpm >= 400) {
+                level = 'Скорочтение';
+                percentile = 'топ 5% читателей';
+            } else if (wpm >= 270) {
+                level = 'Быстрое чтение';
+                percentile = 'выше среднего';
+            } else if (wpm >= 170) {
+                level = 'Уверенный читатель';
+                percentile = 'комфортный темп';
+            }
+
+            // Расчет времени чтения книг
+            const formatHours = (wordCount) => {
+                if (wpm <= 0) return '—';
+                const hours = wordCount / (wpm * 60);
+                if (hours < 1) return `${Math.round(hours * 60)} мин`;
+                return `${hours.toFixed(1).replace('.0', '')} ч`;
+            };
+
+            // Сохранение в историю и проверка PB
+            const { history, isNewPb, pb } = saveToHistory({
+                wpm,
+                cpm,
+                wordsRead,
+                timeSec: Math.round(timeSec),
+                topic: state.topic === 'custom' ? 'свой текст' : TEXTS[state.topic].title,
+                date: Date.now()
+            });
+
+            // Заполнение DOM
+            els.resWpm.textContent = wpm;
+            els.resCpm.textContent = cpm;
+            els.resWords.textContent = wordsRead;
+            els.resChars.textContent = `${totalChars} знаков`;
+            els.resTime.textContent = `${Math.round(timeSec)}с`;
+            els.resTopic.textContent = state.topic === 'custom' ? 'свой текст' : TEXTS[state.topic].title;
+            els.resLevel.textContent = level;
+            els.resPercentile.textContent = percentile;
+            els.resBookAvg.textContent = formatHours(75000);
+            els.resBookMm.textContent = formatHours(115000);
+            els.resHistoryPb.textContent = pb;
+
+            if (isNewPb && history.length > 1) {
+                els.resPbBadge.classList.remove('hidden');
+            } else {
+                els.resPbBadge.classList.add('hidden');
+            }
+
+            renderHistoryBars(history);
+            loadHistoryHeader();
+            setMode('results');
+        }
+
+        /**
+         * Работа с localStorage (история попыток)
+         */
+        function getHistory() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                return raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveToHistory(entry) {
+            const history = getHistory();
+            const prevPb = history.reduce((max, item) => Math.max(max, item.wpm), 0);
+            const isNewPb = entry.wpm > prevPb;
+
+            history.push(entry);
+            // Храним последние 20 попыток
+            const trimmed = history.slice(-20);
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+            } catch (e) {
+                // Игнорируем ошибки переполнения storage
+            }
+
+            const pb = Math.max(prevPb, entry.wpm);
+            return { history: trimmed, isNewPb, pb };
+        }
+
+        function loadHistoryHeader() {
+            const history = getHistory();
+            if (history.length > 0) {
+                const pb = history.reduce((max, item) => Math.max(max, item.wpm), 0);
+                els.headerPbVal.textContent = pb;
+                els.headerPb.classList.remove('hidden');
+            }
+        }
+
+        function renderHistoryBars(history) {
+            const last5 = history.slice(-5);
+            const maxWpm = Math.max(100, ...last5.map(i => i.wpm));
+            els.historyBars.innerHTML = '';
+
+            // Дополняем пустыми слотами, если попыток меньше 5
+            const padded = Array(Math.max(0, 5 - last5.length)).fill(null).concat(last5);
+
+            padded.forEach((item, idx) => {
+                const col = document.createElement('div');
+                col.className = 'flex flex-col items-center justify-end h-full gap-1.5';
+
+                if (!item) {
+                    col.innerHTML = `
+                        <div class="w-full max-w-[44px] h-2 bg-graphite-bg/60 rounded-t-md"></div>
+                        <span class="font-mono text-[10px] text-graphite-muted/40">—</span>
+                    `;
+                } else {
+                    const isLatest = idx === padded.length - 1;
+                    const heightPct = Math.max(14, Math.round((item.wpm / maxWpm) * 100));
+                    col.innerHTML = `
+                        <span class="font-mono text-[11px] ${isLatest ? 'text-graphite-accent font-semibold' : 'text-graphite-sub'}">${item.wpm}</span>
+                        <div class="w-full max-w-[44px] rounded-t-md transition-all ${isLatest ? 'bg-graphite-accent' : 'bg-graphite-muted/40 hover:bg-graphite-muted/60'}" style="height: ${heightPct}%" title="${item.wpm} сл/мин · ${item.topic}"></div>
+                        <span class="font-mono text-[10px] text-graphite-muted truncate max-w-full">${item.timeSec}с</span>
+                    `;
+                }
+                els.historyBars.appendChild(col);
+            });
+        }
+
+        /**
+         * Привязка всех событий
+         */
+        function bindEvents() {
+            // Выбор времени
+            els.timeBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const sec = parseInt(btn.dataset.time, 10);
+                    state.duration = sec;
+                    els.timeBtns.forEach(b => {
+                        b.classList.remove('text-graphite-accent', 'font-semibold', 'bg-graphite-bg/50');
+                    });
+                    btn.classList.add('text-graphite-accent', 'font-semibold', 'bg-graphite-bg/50');
+                    setMode('ready');
+                });
+            });
+
+            // Выбор темы
+            els.topicBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const topic = btn.dataset.topic;
+                    if (topic === 'custom') {
+                        openCustomModal();
+                        return;
+                    }
+                    selectTopic(topic);
+                });
+            });
+
+            // Размер шрифта
+            const applyFontSize = () => {
+                els.textContainer.classList.remove('reading-size-0', 'reading-size-1', 'reading-size-2');
+                els.textContainer.classList.add(`reading-size-${state.fontSizeIndex}`);
+            };
+            els.fontDec.addEventListener('click', () => {
+                if (state.fontSizeIndex > 0) {
+                    state.fontSizeIndex--;
+                    applyFontSize();
+                }
+            });
+            els.fontInc.addEventListener('click', () => {
+                if (state.fontSizeIndex < 2) {
+                    state.fontSizeIndex++;
+                    applyFontSize();
+                }
+            });
+
+            // Переключение семейства шрифта
+            els.fontFamilyBtn.addEventListener('click', () => {
+                if (state.fontFamily === 'sans') {
+                    state.fontFamily = 'serif';
+                    els.textContainer.classList.remove('font-sans');
+                    els.textContainer.classList.add('font-serif');
+                    els.fontFamilyBtn.textContent = 'serif';
+                    els.fontFamilyBtn.classList.add('text-graphite-accent');
+                } else {
+                    state.fontFamily = 'sans';
+                    els.textContainer.classList.remove('font-serif');
+                    els.textContainer.classList.add('font-sans');
+                    els.fontFamilyBtn.textContent = 'sans';
+                    els.fontFamilyBtn.classList.remove('text-graphite-accent');
+                }
+            });
+
+            // Линейка фокуса
+            els.rulerBtn.addEventListener('click', () => {
+                state.focusRuler = !state.focusRuler;
+                els.body.classList.toggle('focus-ruler-active', state.focusRuler);
+                els.rulerBtn.classList.toggle('text-graphite-accent', state.focusRuler);
+                els.rulerBtn.classList.toggle('bg-graphite-bg/50', state.focusRuler);
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (state.focusRuler && state.mode === 'reading') {
+                    els.focusRuler.style.top = `${e.clientY}px`;
+                }
+                if (state.mode === 'selecting' && state.hoveredWordIndex >= 0) {
+                    els.wordTooltip.style.left = `${e.clientX}px`;
+                    els.wordTooltip.style.top = `${e.clientY}px`;
+                }
+            });
+
+            // Кнопки управления тестом
+            els.startBtn.addEventListener('click', () => setMode('reading'));
+            els.overlayStartBtn.addEventListener('click', () => setMode('reading'));
+            els.finishEarlyBtn.addEventListener('click', finishEarly);
+            els.restartMiniBtn.addEventListener('click', () => setMode('ready'));
+            els.logoBtn.addEventListener('click', () => setMode('ready'));
+            els.retryBtn.addEventListener('click', () => setMode('ready'));
+
+            els.nextTopicBtn.addEventListener('click', () => {
+                const keys = ['science', 'literature', 'tech'];
+                const currentIdx = keys.indexOf(state.topic);
+                const nextKey = keys[(currentIdx + 1) % keys.length];
+                selectTopic(nextKey);
+            });
+
+            // Делегирование событий на словах в режиме выбора
+            els.textContainer.addEventListener('mouseover', (e) => {
+                if (state.mode !== 'selecting') return;
+                const wordEl = e.target.closest('.word');
+                if (!wordEl) return;
+
+                const idx = parseInt(wordEl.dataset.index, 10);
+                state.hoveredWordIndex = idx;
+                highlightWordsUpTo(idx);
+
+                els.tooltipNum.textContent = idx + 1;
+                els.wordTooltip.classList.remove('hidden', 'opacity-0');
+            });
+
+            els.textContainer.addEventListener('mouseleave', () => {
+                if (state.mode !== 'selecting') return;
+                state.hoveredWordIndex = -1;
+                clearWordHighlights();
+                els.wordTooltip.classList.add('opacity-0');
+            });
+
+            els.textContainer.addEventListener('click', (e) => {
+                if (state.mode !== 'selecting') return;
+                const wordEl = e.target.closest('.word');
+                if (!wordEl) return;
+
+                const idx = parseInt(wordEl.dataset.index, 10);
+                wordEl.classList.add('word-selected');
+                finalizeResults(idx);
+            });
+
+            // Горячие клавиши
+            document.addEventListener('keydown', (e) => {
+                // Игнорируем, если открыто модальное окно
+                if (!els.customModal.classList.contains('hidden')) {
+                    if (e.key === 'Escape') closeCustomModal();
+                    return;
+                }
+
+                if (state.mode === 'ready') {
+                    // Старт по пробелу, Enter или любой буквенной клавише без модификаторов
+                    if (e.code === 'Space' || e.key === 'Enter' || (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+                        e.preventDefault();
+                        setMode('reading');
+                    }
+                } else if (state.mode === 'reading') {
+                    if (e.key === 'Escape' || e.code === 'Space') {
+                        e.preventDefault();
+                        finishEarly();
+                    }
+                } else if (state.mode === 'results') {
+                    if (e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 'к') {
+                        e.preventDefault();
+                        setMode('ready');
+                    }
+                }
+            });
+
+            // Модальное окно для своего текста
+            els.closeModalBtn.addEventListener('click', closeCustomModal);
+            els.cancelModalBtn.addEventListener('click', closeCustomModal);
+            els.customModal.addEventListener('click', (e) => {
+                if (e.target === els.customModal) closeCustomModal();
+            });
+
+            els.customTextInput.addEventListener('input', () => {
+                const count = els.customTextInput.value.trim().split(/\s+/).filter(Boolean).length;
+                els.customWordCount.textContent = `${count} слов`;
+            });
+
+            els.applyCustomBtn.addEventListener('click', () => {
+                const val = els.customTextInput.value.trim();
+                if (val.length < 10) {
+                    els.customTextInput.focus();
+                    return;
+                }
+                state.customText = val;
+                closeCustomModal();
+                selectTopic('custom');
+            });
+        }
+
+        function selectTopic(topic) {
+            state.topic = topic;
+            els.topicBtns.forEach(b => {
+                b.classList.remove('text-graphite-accent', 'font-semibold', 'bg-graphite-bg/50');
+                if (b.dataset.topic === topic) {
+                    b.classList.add('text-graphite-accent', 'font-semibold', 'bg-graphite-bg/50');
+                }
+            });
+            renderText();
+            setMode('ready');
+        }
+
+        function openCustomModal() {
+            els.customTextInput.value = state.customText;
+            const count = state.customText.trim().split(/\s+/).filter(Boolean).length;
+            els.customWordCount.textContent = `${count} слов`;
+            els.customModal.classList.remove('hidden');
+            setTimeout(() => els.customTextInput.focus(), 50);
+        }
+
+        function closeCustomModal() {
+            els.customModal.classList.add('hidden');
+        }
+
+        // Запуск
+        init();
+    </script>
+</body>
+</html>
